@@ -37,9 +37,18 @@ tmux::sync_pane_dirs() {
 #   2. MAKE TERMINAL BETTER
 #   -----------------------------
 
-alias cp='cp -iv'                           # Preferred 'cp' implementation
-alias mv='mv -iv'                           # Preferred 'mv' implementation
-alias mkdir='mkdir -pv'                     # Preferred 'mkdir' implementation
+# Coding agents run their commands through this profile too: Claude Code
+# snapshots the interactive shell, aliases included. A prompt they cannot
+# answer hangs the command, and changed behaviour breaks scripts (mkdir -p
+# never fails, so mkdir stops working as a lock). Keep these for humans only.
+nipsuli::is_agent_shell() {
+    [ -n "${CLAUDECODE:-}${AI_AGENT:-}${CODEX_THREAD_ID:-}" ]
+}
+if ! nipsuli::is_agent_shell; then
+    alias cp='cp -iv'                       # Preferred 'cp' implementation
+    alias mv='mv -iv'                       # Preferred 'mv' implementation
+    alias mkdir='mkdir -pv'                 # Preferred 'mkdir' implementation
+fi
 # alias ll='ls -l'
 # alias la='ls -FGlAhp'                       # Preferred 'ls' implementation
 # @Nipsuli: use eza for ls stuff
