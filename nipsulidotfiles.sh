@@ -5,10 +5,7 @@
 #######################################
 set -e
 
-readonly BREW_INSTALL_SCRIPT="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
-
 NIPSULI_DOTFILES_ROOT="${NIPSULI_DOTFILES_ROOT:-$(pwd)}"
-NIPSULI_PACKAGES="${NIPSULI_DOTFILES_ROOT}/packages/unix.tsv"
 
 readonly COLOR_RESET='\033[0m'
 readonly COLOR_GREEN='\033[0;32m'
@@ -93,153 +90,6 @@ nipsulidotfiles::is_macos() {
   [[ "$(uname -s)" == "Darwin" ]]
 }
 
-nipsulidotfiles::is_arch() {
-  command -v pacman >/dev/null 2>&1
-}
-
-#######################################
-# Packages: packages/unix.tsv, through Homebrew on macOS and pacman on Arch.
-#######################################
-
-# Print packages/unix.tsv as a Brewfile, tapping each formula's tap.
-nipsulidotfiles::unix_brewfile() {
-  awk -F'\t' '
-    /^#/ || NF < 2 || $1 == "-" { next }
-    {
-      if (split($1, part, "/") == 3 && !seen[part[1] "/" part[2]]++) {
-        taps = taps "tap \"" part[1] "/" part[2] "\"\n"
-      }
-      brews = brews "brew \"" $1 "\"\n"
-    }
-    END { printf "%s%s", taps, brews }
-  ' "${NIPSULI_PACKAGES}"
-}
-
-nipsulidotfiles::arch_packages() {
-  awk -F'\t' '/^#/ || NF < 2 || $2 == "-" || $2 ~ /^aur:/ { next } { print $2 }' "${NIPSULI_PACKAGES}"
-}
-
-nipsulidotfiles::aur_packages() {
-  awk -F'\t' '!/^#/ && $2 ~ /^aur:/ { sub(/^aur:/, "", $2); print $2 }' "${NIPSULI_PACKAGES}"
-}
-
-nipsulidotfiles::ensure_xcode_commandline_tools() {
-  nipsulidotfiles::log_info "Checking Xcode command line tools..."
-  if xcode-select -p >/dev/null 2>&1; then
-    nipsulidotfiles::log_success "Xcode command line tools already installed."
-  else
-    nipsulidotfiles::log_info "Installing Xcode command line tools."
-    xcode-select --install
-  fi
-}
-
-nipsulidotfiles::install_homebrew() {
-  local brew_shellenv
-
-  nipsulidotfiles::log_info "Checking Homebrew..."
-  if type brew >/dev/null 2>&1; then
-    nipsulidotfiles::log_success "Homebrew already installed."
-  else
-    nipsulidotfiles::log_info "Installing Homebrew. This might take time."
-    # shellcheck disable=SC2312
-    /bin/bash -c "$(curl -fsSL "${BREW_INSTALL_SCRIPT}")"
-    # shellcheck disable=SC2016
-    nipsulidotfiles::append_to_shell_files 'eval "$(/opt/homebrew/bin/brew shellenv)"'
-    brew_shellenv="$(/opt/homebrew/bin/brew shellenv)"
-    eval "${brew_shellenv}"
-  fi
-}
-
-# Homebrew refuses formulas from taps outside its own until they are trusted.
-nipsulidotfiles::trust_taps() {
-  local tap
-
-  while IFS= read -r tap; do
-    brew trust --tap "${tap}"
-  done < <(sed -n 's/^tap "\([^"]*\)".*/\1/p' "$1")
-}
-
-nipsulidotfiles::install_packages() {
-  local brewfile
-  local missing
-  local status=0
-
-  nipsulidotfiles::log_section "Installing packages"
-
-  if nipsulidotfiles::is_macos; then
-    nipsulidotfiles::ensure_xcode_commandline_tools
-    nipsulidotfiles::install_homebrew
-    brewfile="$(mktemp)"
-    nipsulidotfiles::unix_brewfile > "${brewfile}"
-    nipsulidotfiles::trust_taps "${brewfile}"
-    # Upgrades are a separate step, so installing never changes versions.
-    HOMEBREW_NO_AUTO_UPDATE=1 brew bundle install --no-upgrade --file "${brewfile}" || status=1
-    rm -f "${brewfile}"
-    return "${status}"
-  fi
-
-  if ! nipsulidotfiles::is_arch; then
-    nipsulidotfiles::log_error "Only macOS (Homebrew) and Arch Linux (pacman) are supported."
-    return 1
-  fi
-
-  missing="$(nipsulidotfiles::arch_packages | xargs pacman -T || true)"
-  if [[ -n "${missing}" ]]; then
-    # shellcheck disable=SC2086 # one package name per word
-    sudo pacman -S --needed ${missing}
-  fi
-  missing="$(nipsulidotfiles::missing_aur_packages)"
-  if [[ -n "${missing}" ]]; then
-    if command -v yay >/dev/null 2>&1; then
-      # shellcheck disable=SC2086 # one package name per word
-      yay -S --needed ${missing}
-    else
-      nipsulidotfiles::log_error "Install these AUR packages: ${missing}"
-      return 1
-    fi
-  fi
-}
-
-nipsulidotfiles::missing_aur_packages() {
-  local package
-
-  while IFS= read -r package; do
-    pacman -Q "${package}" >/dev/null 2>&1 || printf '%s ' "${package}"
-  done < <(nipsulidotfiles::aur_packages)
-}
-
-nipsulidotfiles::doctor_packages() {
-  local brewfile
-  local missing
-  local status=0
-
-  nipsulidotfiles::log_section "Doctor packages"
-
-  if nipsulidotfiles::is_macos; then
-    if ! command -v brew >/dev/null 2>&1; then
-      nipsulidotfiles::log_error "Homebrew is not installed."
-      return 1
-    fi
-    brewfile="$(mktemp)"
-    nipsulidotfiles::unix_brewfile > "${brewfile}"
-    if HOMEBREW_NO_AUTO_UPDATE=1 brew bundle check --no-upgrade --verbose --file "${brewfile}"; then
-      nipsulidotfiles::log_success "All packages are installed."
-    else
-      status=1
-    fi
-    rm -f "${brewfile}"
-    return "${status}"
-  fi
-
-  missing="$(nipsulidotfiles::arch_packages | xargs pacman -T || true)"
-  missing="${missing//$'\n'/ }$(nipsulidotfiles::missing_aur_packages)"
-  if [[ -n "${missing// /}" ]]; then
-    nipsulidotfiles::log_error "Missing packages: ${missing}"
-    return 1
-  fi
-  nipsulidotfiles::log_success "All packages are installed."
-}
-
 #######################################
 # Config: shell, git, editors, mise, and app settings.
 #######################################
@@ -248,11 +98,12 @@ nipsulidotfiles::configure() {
   # On Linux the distribution's own config stays until there is a setup that
   # works with it; on Omarchy, linking would replace its LazyVim and shell.
   if ! nipsulidotfiles::is_macos; then
-    nipsulidotfiles::log_error "Config is macOS-only for now; ./install packages works here."
+    nipsulidotfiles::log_error "Config is macOS-only for now."
     return 1
   fi
 
   nipsulidotfiles::log_section "Configuring"
+  nipsulidotfiles::ensure_xcode_commandline_tools
   nipsulidotfiles::setup_ssh
   nipsulidotfiles::setup_basic_env
   nipsulidotfiles::link_shell_profile
@@ -268,7 +119,6 @@ nipsulidotfiles::configure() {
   nipsulidotfiles::configure_neovim
   nipsulidotfiles::configure_tmux
   nipsulidotfiles::configure_mise
-  nipsulidotfiles::configure_rust
   nipsulidotfiles::configure_apps
   nipsulidotfiles::log_success "Configuration complete."
 }
@@ -385,6 +235,19 @@ nipsulidotfiles::setup_git() {
 
   if command -v gh >/dev/null 2>&1; then
     nipsulidotfiles::setup_github_cli_auth
+  else
+    nipsulidotfiles::log_warn "GitHub CLI (gh) is missing, so the SSH key was not uploaded."
+    nipsulidotfiles::log_warn "Add ~/.ssh/id_ed25519.pub at https://github.com/settings/keys twice: as an authentication key and as a signing key."
+  fi
+}
+
+nipsulidotfiles::ensure_xcode_commandline_tools() {
+  nipsulidotfiles::log_info "Checking Xcode command line tools..."
+  if xcode-select -p >/dev/null 2>&1; then
+    nipsulidotfiles::log_success "Xcode command line tools already installed."
+  else
+    nipsulidotfiles::log_info "Installing Xcode command line tools."
+    xcode-select --install
   fi
 }
 
@@ -636,15 +499,10 @@ nipsulidotfiles::configure_tmux() {
   fi
 }
 
+# The shell setup for mise. Which runtimes and tools it installs is up to
+# whoever manages the machine's tools; a project's own mise.toml can pin more.
 nipsulidotfiles::configure_mise() {
-  # packages/unix.tsv installs mise, so it updates with the other packages.
-  if ! command -v mise >/dev/null 2>&1; then
-    nipsulidotfiles::log_error "mise is missing; run ./install packages first."
-    return 1
-  fi
-
-  mkdir -p "${HOME}/.config/mise/conf.d"
-  ln -sf "${NIPSULI_DOTFILES_ROOT}/dotfiles/mise/tools.toml" "${HOME}/.config/mise/conf.d/10-dotfiles.toml"
+  mkdir -p "${HOME}/.config/mise"
   ln -sf "${NIPSULI_DOTFILES_ROOT}/dotfiles/mise/env.sh" "${HOME}/.config/mise/env.sh"
   # shellcheck disable=SC2016
   nipsulidotfiles::append_to_file "${HOME}/.zprofile" '. "$HOME/.config/mise/env.sh"'
@@ -652,23 +510,9 @@ nipsulidotfiles::configure_mise() {
   nipsulidotfiles::append_to_shell_files '. "$HOME/.config/mise/env.sh"'
   # shellcheck disable=SC2016
   nipsulidotfiles::append_to_shell_files 'eval "$(mise activate %SHELL_NAME%)"'
-
-  # Install personal defaults even when the caller is inside another project.
-  mise trust "${HOME}/.config/mise/conf.d/10-dotfiles.toml"
-  (cd "${HOME}" && mise install)
-  (cd "${HOME}" && mise exec node -- corepack enable yarn)
-  mise reshim
-}
-
-nipsulidotfiles::configure_rust() {
-  if ! command -v rustup >/dev/null 2>&1; then
-    nipsulidotfiles::log_info "Installing Rust through rustup."
-    # shellcheck disable=SC2312
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  if ! command -v mise >/dev/null 2>&1; then
+    nipsulidotfiles::log_warn "mise is not installed yet; the shell activates it once it is."
   fi
-
-  # rustup's installer adds `. "$HOME/.cargo/env"` to .zshenv, .bash_profile,
-  # .bashrc, and .profile itself. Another copy in .zshrc loads it twice.
 }
 
 nipsulidotfiles::configure_apps() {
@@ -681,14 +525,11 @@ nipsulidotfiles::configure_apps() {
 
 nipsulidotfiles::doctor_config() {
   local root="${NIPSULI_DOTFILES_ROOT}/dotfiles"
-  local command
   local status=0
 
   nipsulidotfiles::log_section "Doctor config"
 
-  for command in mise node npm pnpm python uv bun go java rustup; do
-    nipsulidotfiles::doctor_command "${command}" || status=1
-  done
+  nipsulidotfiles::doctor_command git || status=1
   nipsulidotfiles::doctor_file "${HOME}/.ssh/id_ed25519" || status=1
   nipsulidotfiles::doctor_file "${HOME}/.ssh/id_ed25519.pub" || status=1
   nipsulidotfiles::doctor_file "${HOME}/.ssh/id_ed25519_exe_dev" || status=1
@@ -699,7 +540,7 @@ nipsulidotfiles::doctor_config() {
   nipsulidotfiles::doctor_symlink "${HOME}/.config/ghostty/config" "${root}/ghostty_config" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.tmux.conf" "${root}/.tmux.conf" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.vimrc" "${root}/.vimrc" || status=1
-  nipsulidotfiles::doctor_symlink "${HOME}/.config/mise/conf.d/10-dotfiles.toml" "${root}/mise/tools.toml" || status=1
+  nipsulidotfiles::doctor_symlink "${HOME}/.config/mise/env.sh" "${root}/mise/env.sh" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.config/zed/settings.json" "${root}/zed/settings.json" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.config/codebook/codebook.toml" "${root}/codebook.toml" || status=1
   nipsulidotfiles::doctor_tmux_plugin tpm || status=1

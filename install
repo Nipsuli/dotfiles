@@ -1,8 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2310,SC2312
 #######################################
-# Installs the command-line tools every machine needs and links the config
-# files. Works on macOS (Homebrew) and Arch Linux (pacman).
+# Links the config files and sets up git with a signing SSH key. macOS only
+# for now. Installing the tools the config uses is up to the machine's owner.
 #######################################
 set -e
 
@@ -16,40 +16,23 @@ source "${DOTFILES_ROOT}/nipsulidotfiles.sh"
 usage() {
   cat <<'EOF'
 Usage:
-  ./install [all]       packages, then config (config on macOS only)
-  ./install packages    command-line tools from packages/unix.tsv
-  ./install config      shell, git, editors, mise, and app settings (macOS)
-  ./install doctor      check both
+  ./install [config]    git, SSH keys, shell, editors, and app settings (macOS)
+  ./install doctor      check them
 
-Examples:
+Example:
   EMAIL=you@example.com ./install
-  ./install packages
-  ./install doctor
 EOF
 }
 
 main() {
-  local status=0
-
-  case "${1:-all}" in
-    all)
-      nipsulidotfiles::install_packages
-      nipsulidotfiles::is_macos || return 0
+  case "${1:-config}" in
+    config)
       nipsulidotfiles::configure
       nipsulidotfiles::log_success "Restart your terminal before relying on newly added shell hooks."
       ;;
-    packages)
-      nipsulidotfiles::install_packages
-      ;;
-    config)
-      nipsulidotfiles::configure
-      ;;
     doctor)
-      nipsulidotfiles::doctor_packages || status=1
-      if nipsulidotfiles::is_macos; then
-        nipsulidotfiles::doctor_config || status=1
-      fi
-      return "${status}"
+      nipsulidotfiles::is_macos || return 0
+      nipsulidotfiles::doctor_config
       ;;
     -h|--help|help)
       usage

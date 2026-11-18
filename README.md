@@ -1,11 +1,12 @@
 # dotfiles
 
-My config files and the command-line tools I want on every machine. Feel free
-to copy anything useful; suggestions are welcome.
+My config files: shell, git, editors, terminal, and a few macOS settings. Feel
+free to copy anything useful; suggestions are welcome.
 
 ## Install
 
 ```sh
+xcode-select --install   # git, on a new Mac
 git clone https://github.com/Nipsuli/dotfiles.git
 cd dotfiles
 EMAIL=<your email> ./install
@@ -13,31 +14,25 @@ EMAIL=<your email> ./install
 
 | Command | What it does |
 | --- | --- |
-| `./install` | Both steps below |
-| `./install packages` | Installs the tools in `packages/unix.tsv` with Homebrew (macOS) or pacman and the AUR (Arch Linux) |
-| `./install config` | Links the config files and sets up the shell, git, SSH keys, and mise. macOS only for now |
-| `./install doctor` | Checks both |
+| `./install` | Creates SSH keys, sets up git with SSH commit signing, uploads the key to GitHub, and links the config files. macOS only for now |
+| `./install doctor` | Checks the links, keys, and commit signing |
 
-Installing never upgrades anything; use your package manager for that. GUI
-apps and per-machine packages are managed outside this repository.
+This repository installs no tools. I install mine through a separate, private
+repository that manages my machines. The config expects these to be on PATH:
+`git`, `gh` (to upload the SSH key; without it, the installer says where to
+add the key by hand), `zsh`, `starship`, `direnv`, `fzf`, `mise`, `vim`,
+`neovim`, `tmux`, `ghostty`, and `zed`.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `packages/unix.tsv` | One tool per line: Homebrew name, Arch name. `aur:` marks an AUR package, `-` means none |
-| `dotfiles/` | Config files, linked into place by `./install config` |
-| `dotfiles/mise/tools.toml` | Default language runtimes and CLIs, linked as `~/.config/mise/conf.d/10-dotfiles.toml` |
+| `dotfiles/` | Config files, linked into place by `./install` |
+| `dotfiles/mise/env.sh` | PATH order for mise shims, linked as `~/.config/mise/env.sh` |
 | `scripts/` | Small helper scripts, linked into `~/bin` |
-
-Formulas from a Homebrew tap are written as `owner/tap/name`; the installer
-trusts the tap first.
 
 ## Notes
 
-- Language runtimes come from mise. Change a default in
-  `dotfiles/mise/tools.toml`, then run `(cd ~ && mise install)`. A project's own
-  `mise.toml` overrides it.
 - Commits are signed with the machine's SSH key, which the installer uploads to
   GitHub as a signing key.
 - Scripts are checked with [ShellCheck](https://github.com/koalaman/shellcheck)
