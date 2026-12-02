@@ -1,0 +1,14 @@
+# Starship prompt, linked as ~/.config/starship.toml.
+
+[battery]
+disabled = true
+
+# Cloud accounts and regions are noise in the prompt.
+[aws]
+disabled = true
+
+[azure]
+disabled = true
+
+[gcloud]
+disabled = true

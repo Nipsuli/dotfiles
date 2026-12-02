@@ -134,6 +134,8 @@ nipsulidotfiles::link_shell_profile() {
 }
 
 nipsulidotfiles::configure_console_styles() {
+  mkdir -p "${HOME}/.config"
+  ln -sf "${NIPSULI_DOTFILES_ROOT}/dotfiles/starship.toml" "${HOME}/.config/starship.toml"
   # shellcheck disable=SC2016
   nipsulidotfiles::append_to_shell_files 'eval "$(starship init %SHELL_NAME%)"'
 }
@@ -538,6 +540,7 @@ nipsulidotfiles::doctor_config() {
   nipsulidotfiles::doctor_commit_signing || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.nipsuli_profile" "${root}/.nipsuli_profile" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.config/ghostty/config" "${root}/ghostty_config" || status=1
+  nipsulidotfiles::doctor_symlink "${HOME}/.config/starship.toml" "${root}/starship.toml" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.tmux.conf" "${root}/.tmux.conf" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.vimrc" "${root}/.vimrc" || status=1
   nipsulidotfiles::doctor_symlink "${HOME}/.config/mise/env.sh" "${root}/mise/env.sh" || status=1
